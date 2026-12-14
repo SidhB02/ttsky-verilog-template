@@ -1,0 +1,28 @@
+# Formal verification of the scan FSM, with the real serializer and
+# register file underneath it.
+#   bmc   : no property fails within 80 cycles of reset
+#   cover : every cover statement is reachable (properties are not vacuous)
+# Run from this directory:  sby -f scan_fsm.sby
+
+[tasks]
+bmc
+cover
+
+[options]
+bmc:   mode bmc
+bmc:   depth 80
+cover: mode cover
+cover: depth 200
+multiclock off
+
+[engines]
+smtbmc boolector
+
+[script]
+read -formal -sv scan_fsm.v dac_serializer.v dac_channel_regs.v
+prep -top scan_fsm
+
+[files]
+../src/scan_fsm.v
+../src/dac_serializer.v
+../src/dac_channel_regs.v

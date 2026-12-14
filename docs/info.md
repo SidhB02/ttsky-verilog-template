@@ -44,3 +44,26 @@ This runs four scenarios against the real chip pins (`ui_in`, `uo_out`, `uio_in`
 4. **Reset mid-scan** - asserts reset partway through an active scan and verifies the FSM immediately returns to a clean `PRELOAD` state with the channel counter cleared, rather than getting stuck.
 
 Each of the four sub-modules (`dac_serializer`, `dac_channel_regs`, `config_loader`, `scan_fsm`) also has its own standalone cocotb test suite, runnable independently from its own folder under `test/`, covering channel isolation, register reset behavior, configuration-load correctness, and FSM state-transition correctness in more detail than the top-level tests alone.
+
+### Formal verification
+
+Properties are written inside the RTL (only compiled when `FORMAL` is defined, so synthesis never sees them) and checked with SymbiYosys from `formal/`:
+
+| Run | Result |
+|---|---|
+| `dac_serializer` bmc | no property fails within 40 cycles of reset |
+| `dac_serializer` prove | **proved for all reachable states** by k-induction |
+| `scan_fsm` bmc (with the real serializer and register file) | no property fails within 80 cycles of reset |
+| `scan_fsm` cover | all 5 cover statements reachable (properties are not vacuous) |
+
+Serializer properties: SCLK parity matches the remaining edge count, SCLK only toggles while CS is asserted, **CS stays asserted for the whole byte**, and `done` is a single-cycle pulse. Scan-FSM properties: legal states only, correct reset state, `scan_complete` is a single pulse that only follows DONE, the DAC code is only written in PRELOAD/LOCK_CHECK, the serializer is only started on entry to LOAD_CODE, code adjustment never wraps around 0x00/0xFF, lock and give-up both move to the next channel, and the retry counter never exceeds 4.
+
+**Bug found by formal:** the "CS stays asserted" property failed on the original serializer. If a new `start` arrived in the same cycle the previous byte finished, the clock and shift logic began the next byte but the chip-select logic ignored it, so CS rose in the middle of that byte and would corrupt the DAC write. The scan FSM never issues `start` in that cycle, so the bug was latent, but it was real. The serializer now accepts a transfer only after CS has been released, with a single shared `accept` signal for all three of its always-blocks, and the property is proved for all reachable states.
+
+To run (requires [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build)):
+
+```
+cd formal
+sby -f dac_serializer.sby      # bmc + prove
+sby -f scan_fsm.sby            # bmc + cover
+```

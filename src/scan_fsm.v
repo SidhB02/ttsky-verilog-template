@@ -321,4 +321,67 @@ module scan_fsm (
         end
     end
 
+`ifdef FORMAL
+    // ------------------------------------------------------------------------
+    // Formal properties (SymbiYosys, see formal/). Only compiled when FORMAL
+    // is defined, so simulation and synthesis never see them. Checked by
+    // bounded model checking together with dac_serializer and
+    // dac_channel_regs, plus cover statements for reachability.
+    // ------------------------------------------------------------------------
+    reg f_past_valid = 1'b0;
+    always @(posedge clk) f_past_valid <= 1'b1;
+
+    // Start in reset so every trace begins from the real reset state.
+    initial assume (!rst_n);
+
+    // P1: the state register only ever holds one of the 10 defined states.
+    always @(*) assert (state <= 4'd9);
+
+    // P2: after reset the FSM is in PRELOAD and no scan is signalled.
+    always @(posedge clk)
+        if (f_past_valid && $past(!rst_n)) begin
+            assert (state == PRELOAD);
+            assert (!scan_complete);
+        end
+
+    // P3: scan_complete is a single-cycle pulse and only follows DONE.
+    always @(posedge clk)
+        if (f_past_valid && rst_n && $past(rst_n)) begin
+            if ($past(scan_complete)) assert (!scan_complete);
+            if (scan_complete)        assert ($past(state) == DONE);
+        end
+
+    // P4: the DAC code is only ever written in PRELOAD or LOCK_CHECK.
+    always @(*)
+        if (code_wr_en) assert (state == PRELOAD || state == LOCK_CHECK);
+
+    // P5: the serializer is only started on entry to LOAD_CODE.
+    always @(*)
+        if (ser_start) assert (state == LOAD_CODE);
+
+    // P6: clamping. Too-low never decreases the code, otherwise never
+    //     increases it. This is what rules out wrap-around at 0x00/0xFF.
+    always @(*) begin
+        if (comparator_status == 2'b01) assert (adjusted_code >= reg_code_out);
+        else                            assert (adjusted_code <= reg_code_out);
+    end
+
+    // P7: lock and give-up both move to NEXT_CHANNEL, never back to ADJUST.
+    always @(posedge clk)
+        if (f_past_valid && rst_n && $past(rst_n))
+            if ($past(entering_lock) || $past(entering_giveup))
+                assert (state == NEXT_CHANNEL);
+
+    // P8: retry counter never exceeds the limit of 4.
+    always @(*) assert (reg_retry_out <= 3'd4);
+
+    // Reachability checks: make sure the properties are not vacuous.
+    always @(*) begin
+        cover (scan_complete);
+        cover (entering_giveup);
+        cover (entering_lock);
+        cover (comparator_status == 2'b11 && state == LOCK_CHECK);
+    end
+`endif
+
 endmodule // scan_fsm

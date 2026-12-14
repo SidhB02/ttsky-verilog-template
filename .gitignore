@@ -16,3 +16,9 @@ test/standalone_*/sim_build
 test/standalone_*/__pycache__/
 test/standalone_*/results.xml
 __pycache__/
+
+# SymbiYosys output directories
+formal/dac_serializer/
+formal/dac_serializer_*/
+formal/scan_fsm/
+formal/scan_fsm_*/
