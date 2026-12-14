@@ -29,6 +29,18 @@ make
 
 This runs the full top-level cocotb test suite against the real chip pins, covering config load, a full 4-channel scan, a retry scenario, a channel that never locks (confirming the sequencer doesn't stall), and reset mid-scan. Each of the four sub-modules also has its own standalone test suite under `test/`.
 
+## Formal verification
+
+The serializer and scan FSM are also checked with SymbiYosys (`formal/`). The serializer's properties are **proved for all reachable states** by k-induction; the scan FSM passes bounded model checking to 80 cycles with every cover statement reached.
+
+Formal found a latent chip-select bug that simulation had missed: a `start` arriving in the same cycle the previous byte finished made CS rise in the middle of the next byte. It is fixed in `src/dac_serializer.v`, and the property that caught it is now proved. Details are in [docs/info.md](docs/info.md#formal-verification).
+
+```
+cd formal
+sby -f dac_serializer.sby      # bmc + prove
+sby -f scan_fsm.sby            # bmc + cover
+```
+
 ## Authors
 
 Siddharth Bhat and Soham Bhattacharya

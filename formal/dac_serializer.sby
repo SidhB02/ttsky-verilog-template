@@ -1,0 +1,25 @@
+# Formal verification of the DAC serializer.
+#   bmc   : no property fails within 40 cycles of reset
+#   prove : k-induction, properties hold in every reachable state (unbounded)
+# Run from this directory:  sby -f dac_serializer.sby
+
+[tasks]
+bmc
+prove
+
+[options]
+bmc:   mode bmc
+bmc:   depth 40
+prove: mode prove
+prove: depth 20
+multiclock off
+
+[engines]
+smtbmc boolector
+
+[script]
+read -formal -sv dac_serializer.v
+prep -top dac_serializer
+
+[files]
+../src/dac_serializer.v
